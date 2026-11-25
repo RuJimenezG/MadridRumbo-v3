@@ -1,7 +1,7 @@
 """Persistencia del StateGraph por ``configurable.thread_id``, sin APIs."""
 from langgraph.checkpoint.memory import InMemorySaver
 
-from src.graph import crear_grafo, invocar_grafo, recuperar_estado
+from src.graph import _registrar_mensaje, crear_grafo, invocar_grafo, recuperar_estado
 
 
 def _grafo_persistente(checkpointer=None):
@@ -11,6 +11,25 @@ def _grafo_persistente(checkpointer=None):
         modelo_sintetizador=lambda contexto: "Resumen de pruebas.",
         checkpointer=checkpointer,
     )
+
+
+def test_entrada_registra_indices_de_las_colecciones_al_comenzar_turno():
+    """La nueva síntesis puede separar las entradas del turno de las ya persistidas."""
+    estado = {
+        "mensaje": "Nueva pregunta.",
+        "notas": ["nota anterior 1", "nota anterior 2"],
+        "resultados": [{"turno": 1}, {"turno": 1}, {"turno": 2}],
+        "traza": [{"tool": "rag_ask", "args": {}, "status": "ok", "preview": "previo"}],
+    }
+
+    actualizacion = _registrar_mensaje(estado)
+
+    assert actualizacion["indices_inicio_turno"] == {
+        "notas": 2,
+        "resultados": 3,
+        "traza": 1,
+    }
+    assert actualizacion["historial"] == [{"role": "user", "content": "Nueva pregunta."}]
 
 
 def test_mismo_thread_id_recupera_historial_y_contexto_entre_turnos():

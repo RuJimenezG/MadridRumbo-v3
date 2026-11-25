@@ -3,6 +3,7 @@
 `resultados` acumula todos los turnos de la conversación; cada entrada lleva `turno` (nº de mensajes de la persona
 en `historial` cuando se produjo). Sin red ni LLM: modelo falso y grafo con dobles.
 """
+from copy import deepcopy
 import json
 
 from src.graph import configuracion_hilo, crear_grafo, invocar_grafo
@@ -56,6 +57,77 @@ def test_sin_marca_de_turno_se_incluye_como_hasta_ahora():
 def test_sin_historial_no_se_filtra_nada():
     estado = {"notas": [], "traza": [], "resultados": [de_turno(1, bloques=[OPCIONES])]}
     assert nodo_sintetizador(estado, modelo_que_omite)["respuesta"].endswith(f"\n\n{OPCIONES}")
+
+
+def _grafo_con_evidencia_por_turno(modelo_sintetizador):
+    """Produce notas, resultados y trazas distinguibles en cada turno del hilo."""
+    def especialista(estado):
+        marca = "ANTIGUO" if estado["mensaje"] == "Primera consulta." else "ACTUAL"
+        return {
+            "notas": [f"NOTA-{marca}"],
+            "resultados": [{
+                "especialista": "rag",
+                "tool": "rag_ask",
+                "status": "error",
+                "resultado": f"RESULTADO-{marca}",
+            }],
+            "traza": [{
+                "tool": "rag_ask",
+                "args": {"pregunta": marca},
+                "status": "error",
+                "preview": f"TRAZA-{marca}",
+            }],
+        }
+
+    return crear_grafo(
+        modelo_supervisor=lambda mensajes: {"roles": ["rag"]},
+        especialistas={"rag": especialista},
+        modelo_sintetizador=modelo_sintetizador,
+    )
+
+
+def test_dos_turnos_envian_al_sintetizador_solo_evidencia_actual_y_conservan_historial():
+    llamadas = []
+
+    def sintetizador(contexto):
+        llamadas.append(deepcopy(dict(contexto)))
+        return "Respuesta sintetizada."
+
+    grafo = _grafo_con_evidencia_por_turno(sintetizador)
+    invocar_grafo(grafo, {"mensaje": "Primera consulta."}, "sintesis-turno-actual")
+    invocar_grafo(grafo, {"mensaje": "Seguimiento."}, "sintesis-turno-actual")
+
+    contexto_actual = llamadas[1]
+    assert contexto_actual["notas"] == ["NOTA-ACTUAL"]
+    assert [resultado["resultado"] for resultado in contexto_actual["resultados"]] == ["RESULTADO-ACTUAL"]
+    assert [entrada["preview"] for entrada in contexto_actual["traza"]] == ["TRAZA-ACTUAL"]
+
+    persistido = grafo.get_state(configuracion_hilo("sintesis-turno-actual")).values
+    assert persistido["notas"] == ["NOTA-ANTIGUO", "NOTA-ACTUAL"]
+    assert [resultado["resultado"] for resultado in persistido["resultados"]] == ["RESULTADO-ANTIGUO", "RESULTADO-ACTUAL"]
+    assert [entrada["preview"] for entrada in persistido["traza"]] == ["TRAZA-ANTIGUO", "TRAZA-ACTUAL"]
+
+
+def test_dos_turnos_el_respaldo_determinista_usa_solo_evidencia_actual():
+    llamadas = []
+
+    def sintetizador(contexto):
+        llamadas.append(deepcopy(dict(contexto)))
+        if len(llamadas) == 2:
+            raise RuntimeError("fallo controlado del modelo")
+        return "Primera respuesta."
+
+    grafo = _grafo_con_evidencia_por_turno(sintetizador)
+    invocar_grafo(grafo, {"mensaje": "Primera consulta."}, "respaldo-turno-actual")
+    segunda = invocar_grafo(grafo, {"mensaje": "Seguimiento."}, "respaldo-turno-actual")
+
+    assert llamadas[1]["notas"] == ["NOTA-ACTUAL"]
+    assert [resultado["resultado"] for resultado in llamadas[1]["resultados"]] == ["RESULTADO-ACTUAL"]
+    assert [entrada["preview"] for entrada in llamadas[1]["traza"]] == ["TRAZA-ACTUAL"]
+    assert "NOTA-ACTUAL" in segunda["respuesta"]
+    assert "RESULTADO-ACTUAL" in segunda["respuesta"]
+    assert "TRAZA-ACTUAL" in segunda["respuesta"]
+    assert "ANTIGUO" not in segunda["respuesta"]
 
 
 # --- grafo completo: dos turnos de la misma conversación ---

@@ -10,6 +10,11 @@ def test_limites_de_conversacion_y_tools():
     assert config.MAX_CICLOS_TOOLS == 8
 
 
+def test_maximo_de_vinetas_del_resumen_de_contexto():
+    """RF-6: el máximo configurable del resumen parte de cinco viñetas."""
+    assert config.MAX_VINETAS_RESUMEN_CONTEXTO == 5
+
+
 def test_allowlists_de_los_especialistas_del_grafo():
     """RF-43, RF-44 y RF-58: cada especialista recibe solo sus tools."""
     assert config.TOOLS_POR_ESPECIALISTA == {

@@ -9,7 +9,7 @@ def _estado(notas=None, resultados=None, traza=None):
         "notas": notas or [],
         "resultados": resultados or [],
         "traza": traza or [],
-        "mensaje": "dato que no debe necesitar el sintetizador",
+        "mensaje": "Consulta actual.",
     }
 
 
@@ -19,10 +19,41 @@ def test_sintetizador_devuelve_una_respuesta_sencilla_en_espanol():
 
     salida = nodo_sintetizador(_estado(notas=["[horarios] Cierre: 01:30."]), modelo=modelo)
 
-    assert salida == {"respuesta": "La línea 1 tiene servicio hasta la hora indicada."}
+    assert salida == {
+        "respuesta": "La línea 1 tiene servicio hasta la hora indicada.",
+        "resumen_contexto_candidato": [],
+    }
     assert modelo.llamadas == [
-        {"notas": ["[horarios] Cierre: 01:30."], "resultados": [], "traza": []}
+        {
+            "pregunta_actual": "Consulta actual.",
+            "resumen_contexto": [],
+            "notas": ["[horarios] Cierre: 01:30."],
+            "resultados": [],
+            "traza": [],
+        }
     ]
+
+
+def test_sintetizador_envia_pregunta_y_resumen_sin_historial_en_bruto():
+    modelo = SintetizadorFalso(["El trayecto tarda 12 minutos."])
+    estado = _estado(
+        notas=["[rutas] Duración estimada: 12 min."],
+        resultados=[{"especialista": "rutas", "resultado": "12 min."}],
+    )
+    estado["mensaje"] = "¿Cuánto tarda ese trayecto?"
+    estado["resumen_contexto"] = ["Trayecto consultado: Atocha → Sol."]
+    estado["historial"] = [
+        {"role": "user", "content": "De Atocha a Sol."},
+        {"role": "assistant", "content": "Respuesta anterior completa."},
+    ]
+
+    nodo_sintetizador(estado, modelo=modelo)
+
+    contexto = modelo.llamadas[0]
+    assert contexto["pregunta_actual"] == "¿Cuánto tarda ese trayecto?"
+    assert contexto["resumen_contexto"] == ["Trayecto consultado: Atocha → Sol."]
+    assert "historial" not in contexto
+    assert "respuestas_anteriores" not in contexto
 
 
 def test_sintetizador_recibe_la_informacion_parcial_y_sus_limitaciones():

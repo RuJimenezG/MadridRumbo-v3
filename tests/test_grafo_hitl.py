@@ -120,8 +120,14 @@ def _grafo_varios_planes():
     def sintetizar(contexto):
         for nota in contexto["notas"]:
             if nota.startswith("[rutas] Plan aprobado"):
-                return nota
-        return "Dos rutas pendientes de revisión."
+                return {
+                    "respuesta": nota,
+                    "resumen_contexto_candidato": ["Resumen tras aprobar la ruta elegida."],
+                }
+        return {
+            "respuesta": "Dos rutas pendientes de revisión.",
+            "resumen_contexto_candidato": ["Resumen de las rutas pendientes."],
+        }
 
     return crear_grafo(
         modelo_supervisor=lambda mensajes: {"roles": ["rutas"]},
@@ -151,6 +157,113 @@ def test_aprobacion_reanuda_con_command_y_cierra_solo_el_plan_elegido(monkeypatc
     assert snapshot.values["plan_aprobado"]["id"] == "ruta-2"
     assert snapshot.values["planes_pendientes"] == []
     assert snapshot.next == ()
+
+
+def test_resumen_candidato_no_se_confirma_mientras_haya_plan_pendiente():
+    grafo = _grafo_varios_planes()
+    hilo = "hitl-resumen-pendiente"
+    anterior = ["Resumen anterior confirmado."]
+
+    salida = invocar_grafo(
+        grafo,
+        {"mensaje": "Dame alternativas.", "resumen_contexto": anterior},
+        hilo,
+    )
+    estado = grafo.get_state(configuracion_hilo(hilo)).values
+
+    assert salida["hitl_pendiente"] is True
+    assert estado["resumen_contexto"] == anterior
+    assert estado["resumen_contexto_candidato"] == ["Resumen de las rutas pendientes."]
+
+
+def test_resumen_candidato_se_confirma_al_cerrar_tras_aprobacion(monkeypatch):
+    grafo = _grafo_varios_planes()
+    hilo = "hitl-resumen-aprobado"
+    anterior = ["Resumen anterior confirmado."]
+    inicial = invocar_grafo(
+        grafo,
+        {"mensaje": "Dame alternativas.", "resumen_contexto": anterior},
+        hilo,
+    )
+    monkeypatch.setattr(agent, "_GRAFO", grafo)
+
+    salida = agent.aprobar_plan({"plan_id_seleccionado": "ruta-2"}, hilo, True)
+    estado = grafo.get_state(configuracion_hilo(hilo)).values
+
+    assert salida["done"] is True
+    assert estado["resumen_contexto"] == ["Resumen tras aprobar la ruta elegida."]
+    assert estado["resumen_contexto_candidato"] == estado["resumen_contexto"]
+
+
+def test_resumen_candidato_se_confirma_al_cerrar_tras_rechazo(monkeypatch):
+    respuestas = [RUTA_OK, {"estado": "sin_ruta", "texto": "No hay otra alternativa."}]
+    llamadas_sintesis = []
+
+    def rutas(estado):
+        return _resultado_rutas(respuestas.pop(0), estado.get("replanificar_args"))
+
+    def sintetizar(contexto):
+        llamadas_sintesis.append(contexto)
+        if len(llamadas_sintesis) == 1:
+            return {
+                "respuesta": "Ruta pendiente de aprobación.",
+                "resumen_contexto_candidato": ["Resumen pendiente de rechazo."],
+            }
+        return {
+            "respuesta": "No se encontró otra ruta.",
+            "resumen_contexto_candidato": ["Resumen actualizado tras rechazar la ruta."],
+        }
+
+    grafo = crear_grafo(
+        modelo_supervisor=lambda mensajes: {"roles": ["rutas"]},
+        especialistas={"rutas": rutas},
+        modelo_sintetizador=sintetizar,
+    )
+    hilo = "hitl-resumen-rechazado"
+    anterior = ["Resumen anterior confirmado."]
+    inicial = invocar_grafo(
+        grafo,
+        {"mensaje": "De Atocha a Sol.", "resumen_contexto": anterior},
+        hilo,
+    )
+    assert grafo.get_state(configuracion_hilo(hilo)).values["resumen_contexto"] == anterior
+    monkeypatch.setattr(agent, "_GRAFO", grafo)
+
+    salida = agent.aprobar_plan({"plan_id_seleccionado": "ruta-1"}, hilo, False)
+    estado = grafo.get_state(configuracion_hilo(hilo)).values
+
+    assert salida["done"] is True
+    assert salida["hitl_pendiente"] is False
+    assert estado["resumen_contexto"] == ["Resumen actualizado tras rechazar la ruta."]
+    assert estado["resumen_contexto_candidato"] == estado["resumen_contexto"]
+
+
+def test_indices_inicio_turno_se_conservan_al_reanudar_hitl(monkeypatch):
+    """Los límites de turno no se reinician al reanudar una pausa de aprobación."""
+    grafo = _grafo_varios_planes()
+    monkeypatch.setattr(agent, "_GRAFO", grafo)
+    hilo = "hitl-indices-turno"
+
+    primera = agent.procesar_turno({}, "Dame alternativas.", hilo)
+    agent.aprobar_plan({"plan_id_seleccionado": primera["plan"][0]["id"]}, hilo, True)
+    estado_cerrado = grafo.get_state(configuracion_hilo(hilo)).values
+    longitudes_anteriores = {
+        "notas": len(estado_cerrado["notas"]),
+        "resultados": len(estado_cerrado["resultados"]),
+        "traza": len(estado_cerrado["traza"]),
+    }
+
+    segunda = agent.procesar_turno({}, "Dame otra alternativa.", hilo)
+    pausa = grafo.get_state(configuracion_hilo(hilo)).values
+    indices_pausa = pausa["indices_inicio_turno"]
+
+    assert segunda["hitl_pendiente"] is True
+    assert indices_pausa == longitudes_anteriores
+
+    agent.aprobar_plan({"plan_id_seleccionado": segunda["plan"][0]["id"]}, hilo, True)
+    reanudado = grafo.get_state(configuracion_hilo(hilo)).values
+
+    assert reanudado["indices_inicio_turno"] == indices_pausa
 
 
 def test_varios_planes_exigen_un_selector_y_no_reanudan_el_checkpoint(monkeypatch):

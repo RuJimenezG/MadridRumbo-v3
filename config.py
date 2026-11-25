@@ -96,6 +96,8 @@ MAX_STEPS_ESPECIALISTA = 3
 # Límites transversales del grafo multiagente por conversación y turno lógico.
 MAX_TURNOS_CONVERSACION = 10
 MAX_CICLOS_TOOLS = 8
+# Máximo de viñetas del resumen de contexto conversacional.
+MAX_VINETAS_RESUMEN_CONTEXTO = 5
 
 # Máximo de caracteres de la representación JSON segura de cada valor del
 # registro público de depuración (spec 011, RF-20).

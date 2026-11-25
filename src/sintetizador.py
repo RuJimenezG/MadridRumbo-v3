@@ -17,18 +17,32 @@ from src.modelos import crear_modelo_sintetizador
 
 logger = logging.getLogger(__name__)
 
-ModeloSintetizador = Callable[[Mapping[str, Any]], str]
+ModeloSintetizador = Callable[[Mapping[str, Any]], Mapping[str, Any] | str]
 
 
-def contexto_anclado(estado: Mapping[str, Any]) -> dict[str, list[Any]]:
-    """Selecciona las únicas fuentes que el modelo puede usar para sintetizar."""
-    notas = estado.get("notas", [])
-    resultados = estado.get("resultados", [])
-    traza = estado.get("traza", [])
+def contexto_anclado(
+    estado: Mapping[str, Any],
+    *,
+    filtrar_turno_actual: bool = True,
+) -> dict[str, list[Any]]:
+    """Selecciona la evidencia añadida desde el inicio del turno actual."""
+    indices = estado.get("indices_inicio_turno")
+
+    def seleccionar(nombre: str) -> list[Any]:
+        valores = estado.get(nombre, [])
+        if not isinstance(valores, list):
+            return []
+        if filtrar_turno_actual and isinstance(indices, Mapping):
+            inicio = indices.get(nombre)
+            if not isinstance(inicio, int) or isinstance(inicio, bool) or inicio < 0:
+                return []
+            valores = valores[min(inicio, len(valores)):]
+        return deepcopy(valores)
+
     return {
-        "notas": deepcopy(notas) if isinstance(notas, list) else [],
-        "resultados": deepcopy(resultados) if isinstance(resultados, list) else [],
-        "traza": deepcopy(traza) if isinstance(traza, list) else [],
+        "notas": seleccionar("notas"),
+        "resultados": seleccionar("resultados"),
+        "traza": seleccionar("traza"),
     }
 
 
@@ -48,13 +62,16 @@ def _sin_textos(texto: str, bloques: list[str]) -> str:
 
 
 def contexto_para_modelo(estado: Mapping[str, Any], tras_aprobacion: bool = False) -> dict[str, Any]:
-    """Contexto que recibe el LLM: solo los resultados del turno actual (RF-40) y sin los textos de los `bloques`
-    que luego se añaden literales (RF-39), con una `nota` que lo avisa. Sin bloques, no cambia salvo el filtro de turno.
+    """Prepara evidencia actual, pregunta y resumen auxiliar sin enviar el historial bruto.
 
     Con `tras_aprobacion`, la nota es la de confirmar la aprobación sin repetir la ruta (RF-42).
-    El respaldo y los avisos obligatorios siguen usando `contexto_anclado` completo.
+    El respaldo y los avisos obligatorios usan también la evidencia filtrada por `contexto_anclado`.
     """
     contexto = contexto_anclado(estado)
+    pregunta = estado.get("mensaje", "")
+    resumen = estado.get("resumen_contexto", [])
+    contexto["pregunta_actual"] = pregunta if isinstance(pregunta, str) else ""
+    contexto["resumen_contexto"] = deepcopy(resumen) if isinstance(resumen, list) else []
     turno = turno_actual(estado)
     resultados = []
     for r in contexto["resultados"]:
@@ -160,9 +177,13 @@ def _lineas_respaldo(contexto: Mapping[str, Any]) -> tuple[list[str], bool]:
     return lineas, hay_limitacion
 
 
-def renderizar_respaldo(estado: Mapping[str, Any]) -> str:
-    """Devuelve una respuesta sencilla sin transformar ni inventar los datos reunidos."""
-    contexto = contexto_anclado(estado)
+def renderizar_respaldo(
+    estado: Mapping[str, Any],
+    *,
+    filtrar_turno_actual: bool = True,
+) -> str:
+    """Devuelve una respuesta sencilla con evidencia actual o todo el estado terminal."""
+    contexto = contexto_anclado(estado, filtrar_turno_actual=filtrar_turno_actual)
     lineas, hay_limitacion = _lineas_respaldo(contexto)
     cabecera = "No se ha podido sintetizar la respuesta automáticamente."
     if not lineas:
@@ -185,17 +206,33 @@ def nodo_sintetizador(
     contexto = contexto_anclado(estado)
     try:
         modelo_efectivo = modelo or crear_modelo_sintetizador()
-        respuesta = modelo_efectivo(contexto_para_modelo(estado, tras_aprobacion))
+        salida_modelo = modelo_efectivo(contexto_para_modelo(estado, tras_aprobacion))
+        candidato: list[str] | None = None
+        if isinstance(salida_modelo, Mapping):
+            respuesta = salida_modelo.get("respuesta")
+            resumen = salida_modelo.get("resumen_contexto_candidato")
+            if not isinstance(resumen, list) or any(not isinstance(vineta, str) for vineta in resumen):
+                raise ValueError("Resumen candidato del sintetizador no interpretable.")
+            limite = config.MAX_VINETAS_RESUMEN_CONTEXTO
+            if not isinstance(limite, int) or isinstance(limite, bool) or limite < 0:
+                raise ValueError("Límite del resumen candidato no interpretable.")
+            candidato = [vineta.strip() for vineta in resumen if vineta.strip()][:limite]
+        else:
+            respuesta = salida_modelo
         if not isinstance(respuesta, str) or not respuesta.strip():
             raise ValueError("Respuesta del sintetizador no interpretable.")
+        actualizacion: dict[str, Any] = {"respuesta": respuesta}
+        if candidato is not None:
+            actualizacion["resumen_contexto_candidato"] = candidato
         if tras_aprobacion:
-            return {"respuesta": respuesta}
+            return actualizacion
         # Se compara con el texto ya acumulado: el bloque de bici lleva dentro el aviso de Google y el de clima la atribución.
         texto = respuesta
         for obligatorio in _avisos_obligatorios(contexto, turno_actual(estado)):
             if obligatorio not in texto:
                 texto = f"{texto}\n\n{obligatorio}"
-        return {"respuesta": texto}
+        actualizacion["respuesta"] = texto
+        return actualizacion
     except Exception:
         # El registro público lo añade la instrumentación efímera del nodo; no
         # se reincorpora el antiguo log textual al estado persistible.

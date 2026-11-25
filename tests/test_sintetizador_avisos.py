@@ -111,4 +111,6 @@ def test_el_modelo_recibe_el_mismo_contexto():
         recibido.append(contexto)
         return "Respuesta."
     nodo_sintetizador(estado(resultado_ruta(bici=BICI_OK, clima=CLIMA_OK)), modelo)
-    assert set(recibido[0]) == {"notas", "resultados", "traza"}
+    assert set(recibido[0]) == {
+        "pregunta_actual", "resumen_contexto", "notas", "resultados", "traza"
+    }
