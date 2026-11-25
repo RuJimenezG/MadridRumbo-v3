@@ -10,6 +10,7 @@ from copy import deepcopy
 import json
 import logging
 import re
+import unicodedata
 from typing import Any, Callable, Mapping
 
 import config
@@ -18,6 +19,42 @@ from src.modelos import crear_modelo_sintetizador
 logger = logging.getLogger(__name__)
 
 ModeloSintetizador = Callable[[Mapping[str, Any]], Mapping[str, Any] | str]
+
+
+def _respuesta_completa_solicitada(estado: Mapping[str, Any]) -> str | None:
+    """Recupera una sola respuesta archivada ante una petición explícita de repetición completa."""
+    pregunta = estado.get("mensaje")
+    anteriores = estado.get("respuestas_anteriores", [])
+    if not isinstance(pregunta, str) or not isinstance(anteriores, list):
+        return None
+    normalizada = unicodedata.normalize("NFD", pregunta.lower())
+    normalizada = "".join(caracter for caracter in normalizada if unicodedata.category(caracter) != "Mn")
+    verbos_repeticion = r"(?:repite\w*|repetir|reproduce\w*|reproducir|copia\w*|copiar|muestra\w*|mostrar|escribe\w*|escribir|pega\w*|pegar)"
+    if re.search(rf"\bno\b.{{0,32}}\b{verbos_repeticion}\b", normalizada):
+        return None
+    solicita_repetir = re.search(
+        rf"\b{verbos_repeticion}\b|"
+        r"\b(otra\s+vez|de\s+nuevo)\b",
+        normalizada,
+    )
+    solicita_respuesta_completa = (
+        "respuesta" in normalizada
+        and re.search(r"\b(completa|completo|integra|entera|entero|toda|todo)\b", normalizada)
+    )
+    if not solicita_repetir or not solicita_respuesta_completa:
+        return None
+
+    referencia_turno = re.search(r"\bturno\s+(\d+)\b", normalizada)
+    turno_solicitado = int(referencia_turno.group(1)) if referencia_turno else None
+    for anterior in reversed(anteriores):
+        if not isinstance(anterior, Mapping):
+            continue
+        if turno_solicitado is not None and anterior.get("turno") != turno_solicitado:
+            continue
+        respuesta = anterior.get("respuesta")
+        if isinstance(respuesta, str) and respuesta.strip():
+            return respuesta
+    return None
 
 
 def contexto_anclado(
@@ -203,6 +240,10 @@ def nodo_sintetizador(
     `tras_aprobacion` (nodo `sintetizador_aprobacion`, spec 010 RF-42): el LLM solo confirma la aprobación y no se
     añaden bloques ni avisos. Se pasa por el nodo y no se deduce de `plan_aprobado`, que no se borra entre turnos.
     """
+    respuesta_anterior = _respuesta_completa_solicitada(estado)
+    if respuesta_anterior is not None:
+        return {"respuesta": respuesta_anterior}
+
     contexto = contexto_anclado(estado)
     try:
         modelo_efectivo = modelo or crear_modelo_sintetizador()

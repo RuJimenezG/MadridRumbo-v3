@@ -59,6 +59,47 @@ def test_sin_historial_no_se_filtra_nada():
     assert nodo_sintetizador(estado, modelo_que_omite)["respuesta"].endswith(f"\n\n{OPCIONES}")
 
 
+def test_repite_respuesta_completa_solicitada():
+    respuesta_anterior = "Ruta completa: Atocha → Sol. Duración: 12 minutos. Transbordos: ninguno."
+    llamadas = []
+    estado = {
+        "mensaje": "Repite íntegramente la respuesta completa del turno 1.",
+        "respuestas_anteriores": [
+            {"turno": 1, "pregunta": "De Atocha a Sol.", "respuesta": respuesta_anterior},
+            {"turno": 2, "pregunta": "¿Qué línea tomo?", "respuesta": "Respuesta de otro turno."},
+        ],
+        "notas": ["Evidencia que no debe modificar la respuesta anterior."],
+        "resultados": [],
+        "traza": [],
+    }
+
+    salida = nodo_sintetizador(estado, lambda contexto: llamadas.append(contexto) or "nueva respuesta")
+
+    assert salida == {"respuesta": respuesta_anterior}
+    assert llamadas == []
+
+
+def test_no_recupera_respuesta_completa_si_la_peticion_la_esta_negando():
+    llamadas = []
+    estado = {
+        "mensaje": "No hace falta repetir la respuesta completa; contesta solo a esta pregunta.",
+        "respuestas_anteriores": [
+            {"turno": 1, "pregunta": "Consulta anterior.", "respuesta": "Respuesta archivada."}
+        ],
+        "notas": [],
+        "resultados": [],
+        "traza": [],
+    }
+
+    salida = nodo_sintetizador(
+        estado,
+        lambda contexto: llamadas.append(contexto) or "Respuesta de la pregunta actual.",
+    )
+
+    assert salida["respuesta"] == "Respuesta de la pregunta actual."
+    assert len(llamadas) == 1
+
+
 def _grafo_con_evidencia_por_turno(modelo_sintetizador):
     """Produce notas, resultados y trazas distinguibles en cada turno del hilo."""
     def especialista(estado):

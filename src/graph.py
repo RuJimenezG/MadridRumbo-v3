@@ -539,6 +539,21 @@ def _finalizar_turno(estado: Mapping[str, Any]) -> dict[str, Any]:
     candidato = estado.get("resumen_contexto_candidato")
     if isinstance(candidato, list) and all(isinstance(vineta, str) for vineta in candidato):
         salida["resumen_contexto"] = list(candidato)
+    pregunta = estado.get("mensaje")
+    respuesta = estado.get("respuesta")
+    turno = turno_actual(estado)
+    if (
+        isinstance(turno, int)
+        and isinstance(pregunta, str)
+        and pregunta.strip()
+        and isinstance(respuesta, str)
+        and respuesta.strip()
+    ):
+        salida["respuestas_anteriores"] = [{
+            "turno": turno,
+            "pregunta": pregunta,
+            "respuesta": respuesta,
+        }]
     return salida
 
 

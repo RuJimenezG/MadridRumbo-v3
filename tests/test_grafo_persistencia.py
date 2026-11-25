@@ -71,3 +71,44 @@ def test_checkpointer_inyectado_aisla_dos_thread_id():
     estado_b = recuperar_estado(grafo, "hilo-b")
     assert [entrada["content"] for entrada in estado_a["historial"]] == ["Solo pertenece al hilo A."]
     assert [entrada["content"] for entrada in estado_b["historial"]] == ["Solo pertenece al hilo B."]
+
+
+def test_respuestas_completas_se_aislan_por_thread_id():
+    """RF-9: archiva la respuesta cerrada en el hilo que la produjo."""
+    def sintetizar(contexto):
+        return {
+            "respuesta": f"Respuesta de {contexto['pregunta_actual']}",
+            "resumen_contexto_candidato": [],
+        }
+
+    grafo = crear_grafo(
+        modelo_supervisor=lambda mensajes: {"roles": []},
+        modelo_sintetizador=sintetizar,
+    )
+    pregunta_a1 = "Primera consulta privada del hilo A."
+    pregunta_a2 = "Segunda consulta privada del hilo A."
+    pregunta_b = "Consulta privada del hilo B."
+    invocar_grafo(grafo, {"mensaje": pregunta_a1}, "respuestas-hilo-a")
+    invocar_grafo(grafo, {"mensaje": pregunta_a2}, "respuestas-hilo-a")
+    invocar_grafo(grafo, {"mensaje": pregunta_b}, "respuestas-hilo-b")
+
+    respuestas_a = recuperar_estado(grafo, "respuestas-hilo-a")["respuestas_anteriores"]
+    respuestas_b = recuperar_estado(grafo, "respuestas-hilo-b")["respuestas_anteriores"]
+
+    assert respuestas_a == [
+        {
+            "turno": 1,
+            "pregunta": pregunta_a1,
+            "respuesta": f"Respuesta de {pregunta_a1}",
+        },
+        {
+            "turno": 2,
+            "pregunta": pregunta_a2,
+            "respuesta": f"Respuesta de {pregunta_a2}",
+        },
+    ]
+    assert respuestas_b == [{
+        "turno": 1,
+        "pregunta": pregunta_b,
+        "respuesta": f"Respuesta de {pregunta_b}",
+    }]

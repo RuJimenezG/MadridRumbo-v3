@@ -20,7 +20,7 @@
 - [x] T6. Probar primero que el resumen candidato no se confirma mientras un plan siga pendiente y sí se actualiza cuando el turno cierra tras aprobación o rechazo; después conectar la confirmación al cierre del grafo. (RF-7)
       Hecho cuando: `python -m pytest tests/test_grafo_hitl.py -q` pasa.
 
-- [ ] T7. Probar primero que una solicitud explícita reproduce íntegramente la respuesta anterior concreta sin enviar el resto del historial; después archivar respuestas cerradas y resolver la petición desde el contexto del hilo. (RF-5, RF-9)
+- [x] T7. Probar primero que una solicitud explícita reproduce íntegramente la respuesta anterior concreta sin enviar el resto del historial; después archivar respuestas cerradas y resolver la petición desde el contexto del hilo. (RF-5, RF-9)
       Hecho cuando: `python -m pytest tests/test_sintetizador_turnos.py::test_repite_respuesta_completa_solicitada tests/test_grafo_persistencia.py::test_respuestas_completas_se_aislan_por_thread_id -q` pasa.
 
 - [ ] T8. Probar primero que un resumen ausente o insuficiente limita la respuesta a la evidencia actual y que los cierres por límite conservan su resumen terminal; después completar esos respaldos y mantener separada la rama terminal. (RF-11, RF-12)

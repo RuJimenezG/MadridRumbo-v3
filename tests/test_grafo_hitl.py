@@ -174,6 +174,7 @@ def test_resumen_candidato_no_se_confirma_mientras_haya_plan_pendiente():
     assert salida["hitl_pendiente"] is True
     assert estado["resumen_contexto"] == anterior
     assert estado["resumen_contexto_candidato"] == ["Resumen de las rutas pendientes."]
+    assert estado.get("respuestas_anteriores", []) == []
 
 
 def test_resumen_candidato_se_confirma_al_cerrar_tras_aprobacion(monkeypatch):
@@ -193,6 +194,7 @@ def test_resumen_candidato_se_confirma_al_cerrar_tras_aprobacion(monkeypatch):
     assert salida["done"] is True
     assert estado["resumen_contexto"] == ["Resumen tras aprobar la ruta elegida."]
     assert estado["resumen_contexto_candidato"] == estado["resumen_contexto"]
+    assert estado["respuestas_anteriores"][0]["respuesta"] == estado["respuesta"]
 
 
 def test_resumen_candidato_se_confirma_al_cerrar_tras_rechazo(monkeypatch):
@@ -236,6 +238,7 @@ def test_resumen_candidato_se_confirma_al_cerrar_tras_rechazo(monkeypatch):
     assert salida["hitl_pendiente"] is False
     assert estado["resumen_contexto"] == ["Resumen actualizado tras rechazar la ruta."]
     assert estado["resumen_contexto_candidato"] == estado["resumen_contexto"]
+    assert estado["respuestas_anteriores"][0]["respuesta"] == estado["respuesta"]
 
 
 def test_indices_inicio_turno_se_conservan_al_reanudar_hitl(monkeypatch):
