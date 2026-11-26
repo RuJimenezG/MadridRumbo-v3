@@ -6,6 +6,8 @@ en `historial` cuando se produjo). Sin red ni LLM: modelo falso y grafo con dobl
 from copy import deepcopy
 import json
 
+import pytest
+
 from src.graph import configuracion_hilo, crear_grafo, invocar_grafo
 from src.sintetizador import nodo_sintetizador
 from tests.dobles_grafo import EjecutorFalso, LLMFalso
@@ -169,6 +171,45 @@ def test_dos_turnos_el_respaldo_determinista_usa_solo_evidencia_actual():
     assert "RESULTADO-ACTUAL" in segunda["respuesta"]
     assert "TRAZA-ACTUAL" in segunda["respuesta"]
     assert "ANTIGUO" not in segunda["respuesta"]
+
+
+@pytest.mark.parametrize("resumen", [[], ["Destino: Sol."]], ids=["ausente", "insuficiente"])
+def test_resumen_insuficiente_usa_solo_evidencia_actual(resumen):
+    from src.modelos import crear_modelo_sintetizador
+
+    prompts = []
+    estado = {
+        "mensaje": "Y el horario?",
+        "historial": usuario(2),
+        "indices_inicio_turno": {"notas": 1, "resultados": 1, "traza": 1},
+        "resumen_contexto": resumen,
+        "notas": ["NOTA-ANTERIOR: el horario era 18:00.", "NOTA-ACTUAL: no se obtuvo el horario."],
+        "resultados": [
+            {"turno": 1, "resultado": "RESULTADO-ANTERIOR: horario 18:00."},
+            {"turno": 2, "resultado": "RESULTADO-ACTUAL: horario no disponible."},
+        ],
+        "traza": [
+            {"status": "ok", "preview": "TRAZA-ANTERIOR: horario 18:00."},
+            {"status": "error", "preview": "TRAZA-ACTUAL: horario no disponible."},
+        ],
+    }
+    sintetizador = crear_modelo_sintetizador(
+        generar=lambda prompt: prompts.append(prompt)
+        or json.dumps({
+            "respuesta": "No se obtuvo el horario con la informacion del turno actual y el resumen no contiene ese dato.",
+            "resumen_contexto_candidato": [],
+        }, ensure_ascii=False)
+    )
+
+    salida = nodo_sintetizador(estado, sintetizador)
+
+    assert "horario" in salida["respuesta"].lower() and "no se obtuvo" in salida["respuesta"].lower()
+    assert "18:00" not in salida["respuesta"]
+    assert "Pregunta actual:\nY el horario?" in prompts[0]
+    assert "RESULTADO-ACTUAL" in prompts[0] and "TRAZA-ACTUAL" in prompts[0]
+    assert "ANTERIOR" not in prompts[0]
+    assert "indica la limitaci\u00f3n" in prompts[0].lower()
+    assert "no completes datos por suposici\u00f3n" in prompts[0].lower()
 
 
 # --- grafo completo: dos turnos de la misma conversación ---

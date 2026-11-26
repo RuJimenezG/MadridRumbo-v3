@@ -341,9 +341,12 @@ def _limite_turnos(estado: Mapping[str, Any]) -> dict[str, Any]:
 def _limite_tools(estado: Mapping[str, Any]) -> dict[str, Any]:
     """Termina con lo obtenido cuando no queda presupuesto de tools directas."""
     salida = _actualizacion_turno(estado)
+    # La respuesta persistida puede pertenecer al turno anterior. Al alcanzar
+    # este límite ya hay evidencia nueva, así que se resume todo el estado.
+    resumen = renderizar_respaldo(estado, filtrar_turno_actual=False)
     salida.update(
         {
-            "respuesta": f"{_resumen_disponible(estado)}\nSe ha alcanzado el máximo de tools permitido para este turno.",
+            "respuesta": f"{resumen}\nSe ha alcanzado el máximo de tools permitido para este turno.",
             "hitl_pendiente": False,
             "done": True,
             "planes_pendientes": [],

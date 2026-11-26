@@ -23,11 +23,11 @@
 - [x] T7. Probar primero que una solicitud explícita reproduce íntegramente la respuesta anterior concreta sin enviar el resto del historial; después archivar respuestas cerradas y resolver la petición desde el contexto del hilo. (RF-5, RF-9)
       Hecho cuando: `python -m pytest tests/test_sintetizador_turnos.py::test_repite_respuesta_completa_solicitada tests/test_grafo_persistencia.py::test_respuestas_completas_se_aislan_por_thread_id -q` pasa.
 
-- [ ] T8. Probar primero que un resumen ausente o insuficiente limita la respuesta a la evidencia actual y que los cierres por límite conservan su resumen terminal; después completar esos respaldos y mantener separada la rama terminal. (RF-11, RF-12)
+- [x] T8. Probar primero que un resumen ausente o insuficiente limita la respuesta a la evidencia actual y que los cierres por límite conservan su resumen terminal; después completar esos respaldos y mantener separada la rama terminal. (RF-11, RF-12)
       Hecho cuando: `python -m pytest tests/test_sintetizador_turnos.py tests/test_grafo_limites.py -q` pasa.
 
-- [ ] T9. Crear primero una prueba integrada de dos turnos que compruebe el filtrado de datos anteriores, el uso de hechos previos pertinentes, la actualización tras una corrección y el aislamiento entre hilos; después resolver cualquier incompatibilidad de integración de la Spec 021. (RF-1 a RF-10)
+- [x] T9. Crear primero una prueba integrada de dos turnos que compruebe el filtrado de datos anteriores, el uso de hechos previos pertinentes, la actualización tras una corrección y el aislamiento entre hilos; después resolver cualquier incompatibilidad de integración de la Spec 021. (RF-1 a RF-10)
       Hecho cuando: `python -m pytest tests/test_integracion_spec021.py -q` pasa con dobles y sin servicios externos.
 
-- [ ] T10. Validación final RF por RF (`/sdd-validar`). (RF-1 a RF-12)
+- [x] T10. Validación final RF por RF (`/sdd-validar`). (RF-1 a RF-12)
       Hecho cuando: `validacion.md` contiene evidencia y veredicto «Sí» para cada RF, y `python -m pytest` termina en verde.

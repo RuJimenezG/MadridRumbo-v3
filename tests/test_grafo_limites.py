@@ -5,7 +5,9 @@ import json
 
 import config
 import src.agent as agent
-from src.graph import _limite_turnos, configuracion_hilo, crear_grafo
+import pytest
+
+from src.graph import _limite_tools, _limite_turnos, configuracion_hilo, crear_grafo
 from tests.dobles_grafo import EjecutorFalso, LLMFalso
 
 
@@ -17,10 +19,19 @@ RUTA_OK = {
 }
 
 
-def test_respaldo_terminal_conserva_evidencia_anterior_al_inicio_del_turno():
-    """RF-12: el límite conserva evidencia histórica aunque la síntesis ordinaria se filtre."""
+@pytest.mark.parametrize(
+    "limite, aviso",
+    [
+        (_limite_turnos, "m\u00e1ximo de turnos"),
+        (_limite_tools, "m\u00e1ximo de tools"),
+    ],
+    ids=["turnos", "tools"],
+)
+def test_limites_conservan_resumen_terminal_de_turnos_anteriores(limite, aviso):
+    """RF-12: los dos cierres terminales conservan evidencia anterior al inicio del turno."""
     estado = {
-        "respuesta": "",
+        # En el tope de tools puede quedar la respuesta del turno anterior; no debe ocultar lo obtenido ahora.
+        "respuesta": "RESPUESTA-ANTERIOR" if limite is _limite_tools else "",
         "indices_inicio_turno": {"notas": 1, "resultados": 1, "traza": 1},
         "notas": ["NOTA-ANTERIOR", "NOTA-ACTUAL"],
         "resultados": [
@@ -33,12 +44,12 @@ def test_respaldo_terminal_conserva_evidencia_anterior_al_inicio_del_turno():
         ],
     }
 
-    respuesta = _limite_turnos(estado)["respuesta"]
+    respuesta = limite(estado)["respuesta"]
 
     assert "NOTA-ANTERIOR" in respuesta and "NOTA-ACTUAL" in respuesta
     assert "RESULTADO-ANTERIOR" in respuesta and "RESULTADO-ACTUAL" in respuesta
     assert "TRAZA-ANTERIOR" in respuesta and "TRAZA-ACTUAL" in respuesta
-    assert "máximo de turnos" in respuesta.lower()
+    assert aviso in respuesta.lower()
 
 
 def test_limite_turnos_devuelve_resumen_sin_ejecutar_especialistas(monkeypatch):
