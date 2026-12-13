@@ -2,6 +2,7 @@
 literales, recibe una nota que lo avisa y solo ve los resultados del turno actual. Sin LLM ni red."""
 import json
 
+import config
 from src.graph import crear_grafo, invocar_grafo
 from src.sintetizador import nodo_sintetizador, renderizar_respaldo
 from tests.dobles_grafo import EjecutorFalso, LLMFalso
@@ -14,14 +15,19 @@ TEXTO_MODELO = "Tienes ruta en metro de unos 22 minutos."
 
 
 class Modelo:
-    """Modelo falso: guarda el contexto recibido y responde un texto fijo que no repite los bloques."""
+    """Modelo falso: conserva el contexto y devuelve respuesta y resumen candidato."""
 
-    def __init__(self, texto=TEXTO_MODELO):
-        self.texto, self.contextos = texto, []
+    def __init__(self, texto=TEXTO_MODELO, resumen_contexto_candidato=None):
+        self.texto = texto
+        self.resumen_contexto_candidato = list(resumen_contexto_candidato or [])
+        self.contextos = []
 
     def __call__(self, contexto):
         self.contextos.append(json.loads(json.dumps(contexto)))
-        return self.texto
+        return {
+            "respuesta": self.texto,
+            "resumen_contexto_candidato": list(self.resumen_contexto_candidato),
+        }
 
 
 def estado(*resultados, notas=None, historial=None):
@@ -68,8 +74,35 @@ def test_sin_bloques_el_contexto_no_cambia():
     entrada = estado(resultado_ruta(), notas=["[rutas] Ruta."])
     nodo_sintetizador(entrada, modelo)
     contexto = modelo.contextos[0]
-    assert set(contexto) == {"notas", "resultados", "traza"} and "nota" not in contexto
+    assert set(contexto) == {
+        "pregunta_actual", "resumen_contexto", "notas", "resultados", "traza"
+    } and "nota" not in contexto
+    assert contexto["pregunta_actual"] == ""
+    assert contexto["resumen_contexto"] == []
     assert contexto["resultados"] == entrada["resultados"] and contexto["notas"] == entrada["notas"]
+
+
+def test_nodo_limita_el_resumen_candidato_segun_configuracion(monkeypatch):
+    monkeypatch.setattr(config, "MAX_VINETAS_RESUMEN_CONTEXTO", 2)
+    modelo = Modelo(resumen_contexto_candidato=["Origen: Atocha.", "Destino: Sol.", "Hora: 08:30."])
+
+    salida = nodo_sintetizador(estado(), modelo)
+
+    assert salida["respuesta"] == TEXTO_MODELO
+    assert salida["resumen_contexto_candidato"] == ["Origen: Atocha.", "Destino: Sol."]
+
+
+def test_resumen_candidato_sustituye_el_dato_anterior_corregido():
+    modelo = Modelo(resumen_contexto_candidato=["Origen: Atocha.", "Destino: Sol."])
+    entrada = estado(notas=["[rutas] Origen: Atocha."])
+    entrada["mensaje"] = "Corrijo el origen: es Atocha."
+    entrada["resumen_contexto"] = ["Origen: Sol.", "Destino: Sol."]
+
+    salida = nodo_sintetizador(entrada, modelo)
+
+    assert modelo.contextos[0]["resumen_contexto"] == ["Origen: Sol.", "Destino: Sol."]
+    assert salida["resumen_contexto_candidato"] == ["Origen: Atocha.", "Destino: Sol."]
+    assert all("Origen: Sol." != viñeta for viñeta in salida["resumen_contexto_candidato"])
 
 
 def test_resultado_ilegible_o_de_otra_tool_no_se_toca():

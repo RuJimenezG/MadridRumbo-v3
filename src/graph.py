@@ -275,12 +275,20 @@ def recuperar_estado(grafo: Any, thread_id: str) -> dict[str, Any]:
     return dict(snapshot.values) if snapshot and snapshot.values else {}
 
 
-def _registrar_mensaje(estado: Mapping[str, Any]) -> dict[str, list[dict[str, str]]]:
-    """Añade el mensaje entrante al historial que conservará el checkpointer."""
+def _registrar_mensaje(estado: Mapping[str, Any]) -> dict[str, Any]:
+    """Añade el mensaje y fija los límites de las colecciones para este turno."""
     mensaje = estado.get("mensaje", "")
     if not isinstance(mensaje, str) or not mensaje.strip():
         return {}
-    return {"historial": [{"role": "user", "content": mensaje}]}
+    return {
+        "historial": [{"role": "user", "content": mensaje}],
+        "indices_inicio_turno": {
+            nombre: len(estado.get(nombre, []))
+            if isinstance(estado.get(nombre), (list, tuple))
+            else 0
+            for nombre in ("notas", "resultados", "traza")
+        },
+    }
 
 
 def _nodo_supervisor_con_contexto(
@@ -316,7 +324,8 @@ def _resumen_disponible(estado: Mapping[str, Any]) -> str:
     respuesta = estado.get("respuesta")
     if isinstance(respuesta, str) and respuesta.strip():
         return respuesta
-    return renderizar_respaldo(estado)
+    # Los cierres terminales conservan el resumen completo previsto por la Spec 005 / RF-12.
+    return renderizar_respaldo(estado, filtrar_turno_actual=False)
 
 
 def _limite_turnos(estado: Mapping[str, Any]) -> dict[str, Any]:
@@ -332,9 +341,12 @@ def _limite_turnos(estado: Mapping[str, Any]) -> dict[str, Any]:
 def _limite_tools(estado: Mapping[str, Any]) -> dict[str, Any]:
     """Termina con lo obtenido cuando no queda presupuesto de tools directas."""
     salida = _actualizacion_turno(estado)
+    # La respuesta persistida puede pertenecer al turno anterior. Al alcanzar
+    # este límite ya hay evidencia nueva, así que se resume todo el estado.
+    resumen = renderizar_respaldo(estado, filtrar_turno_actual=False)
     salida.update(
         {
-            "respuesta": f"{_resumen_disponible(estado)}\nSe ha alcanzado el máximo de tools permitido para este turno.",
+            "respuesta": f"{resumen}\nSe ha alcanzado el máximo de tools permitido para este turno.",
             "hitl_pendiente": False,
             "done": True,
             "planes_pendientes": [],
@@ -524,9 +536,28 @@ def _rechazar_plan(estado: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _finalizar_turno(_: Mapping[str, Any]) -> dict[str, bool]:
-    """Cierra los recorridos que no requieren aprobaciÃ³n humana."""
-    return {"hitl_pendiente": False, "done": True}
+def _finalizar_turno(estado: Mapping[str, Any]) -> dict[str, Any]:
+    """Cierra el turno y confirma su resumen candidato, si existe y es vÃ¡lido."""
+    salida: dict[str, Any] = {"hitl_pendiente": False, "done": True}
+    candidato = estado.get("resumen_contexto_candidato")
+    if isinstance(candidato, list) and all(isinstance(vineta, str) for vineta in candidato):
+        salida["resumen_contexto"] = list(candidato)
+    pregunta = estado.get("mensaje")
+    respuesta = estado.get("respuesta")
+    turno = turno_actual(estado)
+    if (
+        isinstance(turno, int)
+        and isinstance(pregunta, str)
+        and pregunta.strip()
+        and isinstance(respuesta, str)
+        and respuesta.strip()
+    ):
+        salida["respuestas_anteriores"] = [{
+            "turno": turno,
+            "pregunta": pregunta,
+            "respuesta": respuesta,
+        }]
+    return salida
 
 
 def siguiente_destino(estado: Mapping[str, Any]) -> str:
@@ -675,7 +706,7 @@ def crear_grafo(
     modelo_supervisor: Callable[..., Any] | None = None,
     modelos_especialistas: Mapping[str, Callable[..., Any]] | None = None,
     especialistas: Mapping[str, NodoEspecialista] | None = None,
-    modelo_sintetizador: Callable[..., str] | None = None,
+    modelo_sintetizador: Callable[..., Any] | None = None,
     ejecutar: EjecutorTool = ejecutar_tool,
     checkpointer: Any | None = None,
 ) -> Any:

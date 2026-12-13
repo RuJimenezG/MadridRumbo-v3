@@ -12,10 +12,39 @@ def test_estado_inicial_no_contiene_el_log_efimero_y_mantiene_colecciones_aislad
     assert primero["historial"] == []
     assert primero["traza"] == []
     assert primero["planes_pendientes"] == []
+    assert primero["resumen_contexto"] == []
+    assert primero["resumen_contexto_candidato"] is None
+    assert primero["indices_inicio_turno"] == {
+        "notas": 0,
+        "resultados": 0,
+        "traza": 0,
+    }
+    assert primero["respuestas_anteriores"] == []
     assert primero["hitl_pendiente"] is False
     assert primero["done"] is False
     assert "log" not in primero
     assert "log" not in segundo
+
+    primero["resumen_contexto"].append("Trayecto: Atocha → Sol")
+    primero["resumen_contexto_candidato"] = ["Trayecto: Atocha → Sol"]
+    primero["indices_inicio_turno"]["notas"] = 3
+    primero["respuestas_anteriores"].append(
+        {"turno": 1, "pregunta": "¿Cómo voy?", "respuesta": "Por la línea 1."}
+    )
+    assert segundo["resumen_contexto"] == []
+    assert segundo["resumen_contexto_candidato"] is None
+    assert segundo["indices_inicio_turno"]["notas"] == 0
+    assert segundo["respuestas_anteriores"] == []
+
+    resultado_publico = proyectar_resultado(primero)
+    assert set(resultado_publico) == {
+        "respuesta",
+        "plan",
+        "log",
+        "traza",
+        "hitl_pendiente",
+        "done",
+    }
 
 
 def test_reducer_de_auditoria_acumula_sin_mutar_las_entradas():

@@ -11,6 +11,8 @@ import json
 import os
 from typing import Any, Callable, Mapping
 
+import config
+
 
 Generador = Callable[[str], Any]
 
@@ -139,22 +141,51 @@ class ModeloEstructurado:
 
 
 class ModeloSintetizador:
-    """Adapta Gemini a una respuesta de síntesis textual en español."""
+    """Adapta Gemini a una respuesta y un resumen candidato estructurados."""
 
     def __init__(self, generar: Generador | None = None):
-        self._generar = generar or GeneradorGemini()
+        self._generar = generar or GeneradorGemini(solicitar_json=True)
 
-    def __call__(self, estado: Mapping[str, Any]) -> str:
-        datos = json.dumps(dict(estado), ensure_ascii=False, default=str)
+    def __call__(self, estado: Mapping[str, Any]) -> dict[str, Any]:
+        datos = dict(estado)
+        pregunta = datos.pop("pregunta_actual", "")
+        resumen = datos.pop("resumen_contexto", [])
+        evidencia = json.dumps(datos, ensure_ascii=False, default=str)
+        resumen_json = json.dumps(resumen, ensure_ascii=False, default=str)
+        limite = config.MAX_VINETAS_RESUMEN_CONTEXTO
         prompt = (
-            "Resume en español sencillo únicamente la información disponible. "
-            "No inventes datos.\n\nResultados del grafo:\n"
-            f"{datos}"
+            "Responde en español sencillo y centra la respuesta en la pregunta actual. "
+            "Usa las notas, resultados y trazas como evidencia del turno actual. "
+            "Utiliza el resumen de contexto previo únicamente si es necesario para responder "
+            "la pregunta actual o si la persona pide recordar un dato anterior. "
+            "Si la pregunta puede responderse con la evidencia actual, ignora el resumen. "
+            "Si el resumen no existe o es insuficiente para responder, usa solo la pregunta y la "
+            "evidencia disponible del turno actual, indica la limitaci\u00f3n y no completes datos "
+            "por suposici\u00f3n. No incluyas antecedentes que no ayuden a responder y no inventes datos. "
+            "Actualiza el resumen para seguimientos: conserva los hechos previos que sigan siendo "
+            "útiles, añade datos relevantes del turno y sustituye los datos corregidos o "
+            "reemplazados por su valor actual. No copies respuestas completas. Devuelve el resumen "
+            f"candidato completo en un máximo de {limite} viñetas.\n\n"
+            "Devuelve únicamente un objeto JSON válido con las claves `respuesta` y "
+            "`resumen_contexto_candidato`, que debe ser una lista de viñetas de texto.\n\n"
+            "Pregunta actual:\n"
+            f"{pregunta}\n\n"
+            "Resumen de contexto previo (información auxiliar):\n"
+            f"{resumen_json}\n\n"
+            "Evidencia y directrices del turno actual:\n"
+            f"{evidencia}"
         )
-        respuesta = self._generar(prompt)
-        if not isinstance(respuesta, str) or not respuesta.strip():
+        respuesta = _parsear_objeto(self._generar(prompt))
+        texto = respuesta.get("respuesta")
+        candidato = respuesta.get("resumen_contexto_candidato")
+        if not isinstance(texto, str) or not texto.strip():
             raise ValueError("Respuesta del sintetizador no interpretable.")
-        return respuesta
+        if not isinstance(candidato, list) or any(not isinstance(vineta, str) for vineta in candidato):
+            raise ValueError("Resumen candidato del sintetizador no interpretable.")
+        return {
+            "respuesta": texto,
+            "resumen_contexto_candidato": [vineta.strip() for vineta in candidato if vineta.strip()],
+        }
 
 
 def crear_modelo_supervisor(generar: Generador | None = None) -> ModeloEstructurado:
@@ -171,5 +202,5 @@ def crear_modelo_especialista(generar: Generador | None = None) -> ModeloEstruct
 
 
 def crear_modelo_sintetizador(generar: Generador | None = None) -> ModeloSintetizador:
-    """Construye el adaptador textual que usará el Sintetizador."""
+    """Construye el adaptador estructurado que usará el Sintetizador."""
     return ModeloSintetizador(generar=generar)

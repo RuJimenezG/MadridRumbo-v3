@@ -26,6 +26,14 @@ class PlanPendiente(TypedDict):
     args: dict[str, Any]
 
 
+class RespuestaAnterior(TypedDict):
+    """Respuesta final conservada para una petición explícita de repetición."""
+
+    turno: int
+    pregunta: str
+    respuesta: str
+
+
 T = TypeVar("T")
 
 
@@ -43,6 +51,10 @@ class EstadoGrafo(TypedDict, total=False):
     notas: Annotated[list[str], acumular_listas]
     resultados: Annotated[list[dict[str, Any]], acumular_listas]
     traza: Annotated[list[EntradaTraza], acumular_listas]
+    resumen_contexto: list[str]
+    resumen_contexto_candidato: list[str] | None
+    indices_inicio_turno: dict[str, int]
+    respuestas_anteriores: Annotated[list[RespuestaAnterior], acumular_listas]
     planes_pendientes: list[PlanPendiente]
     plan_id_seleccionado: str | None
     plan_aprobado: dict[str, Any] | None
@@ -68,6 +80,10 @@ def crear_estado_inicial(mensaje: str = "") -> EstadoGrafo:
         "notas": [],
         "resultados": [],
         "traza": [],
+        "resumen_contexto": [],
+        "resumen_contexto_candidato": None,
+        "indices_inicio_turno": {"notas": 0, "resultados": 0, "traza": 0},
+        "respuestas_anteriores": [],
         "planes_pendientes": [],
         "plan_id_seleccionado": None,
         "plan_aprobado": None,

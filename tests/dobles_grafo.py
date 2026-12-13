@@ -24,10 +24,11 @@ class LLMFalso:
 
 
 class SintetizadorFalso:
-    """Devuelve síntesis prefijadas y permite simular un fallo controlado."""
+    """Devuelve salidas estructuradas prefijadas y permite simular fallos controlados."""
 
-    def __init__(self, respuestas: list[Any]):
+    def __init__(self, respuestas: list[Any], resumen_contexto_candidato: list[str] | None = None):
         self._respuestas = list(respuestas)
+        self._resumen_contexto_candidato = list(resumen_contexto_candidato or [])
         self.llamadas: list[dict[str, Any]] = []
 
     def __call__(self, estado: Mapping[str, Any]) -> Any:
@@ -38,6 +39,11 @@ class SintetizadorFalso:
         respuesta = self._respuestas.pop(0)
         if isinstance(respuesta, Exception):
             raise respuesta
+        if isinstance(respuesta, str):
+            return {
+                "respuesta": respuesta,
+                "resumen_contexto_candidato": deepcopy(self._resumen_contexto_candidato),
+            }
         return deepcopy(respuesta)
 
 

@@ -52,11 +52,81 @@ def test_sintetizador_inyectado_recibe_estado_y_no_llama_a_un_proveedor():
 
     estados = []
     sintetizador = crear_modelo_sintetizador(
-        generar=lambda prompt: estados.append(prompt) or "Respuesta sencilla."
+        generar=lambda prompt: estados.append(prompt)
+        or '{"respuesta": "Respuesta sencilla.", "resumen_contexto_candidato": ["Dato del RAG"]}'
     )
 
-    assert sintetizador({"notas": ["Dato del RAG"], "traza": []}) == "Respuesta sencilla."
+    assert sintetizador({"notas": ["Dato del RAG"], "traza": []}) == {
+        "respuesta": "Respuesta sencilla.",
+        "resumen_contexto_candidato": ["Dato del RAG"],
+    }
     assert "Dato del RAG" in estados[0]
+
+
+def test_prompt_sintetizador_prioriza_la_pregunta_actual():
+    from src.modelos import crear_modelo_sintetizador
+
+    prompts = []
+    sintetizador = crear_modelo_sintetizador(
+        generar=lambda prompt: prompts.append(prompt)
+        or '{"respuesta": "Respuesta sencilla.", "resumen_contexto_candidato": []}'
+    )
+
+    sintetizador({
+        "pregunta_actual": "¿Cuánto tarda ese trayecto?",
+        "resumen_contexto": ["Trayecto consultado: Atocha → Sol."],
+        "notas": ["Duración estimada: 12 min."],
+        "resultados": [],
+        "traza": [],
+    })
+
+    assert "centra la respuesta en la pregunta actual" in prompts[0].lower()
+    assert "Pregunta actual:\n¿Cuánto tarda ese trayecto?" in prompts[0]
+
+
+def test_prompt_sintetizador_usa_resumen_solo_si_es_necesario():
+    from src.modelos import crear_modelo_sintetizador
+
+    prompts = []
+    sintetizador = crear_modelo_sintetizador(
+        generar=lambda prompt: prompts.append(prompt)
+        or '{"respuesta": "Respuesta sencilla.", "resumen_contexto_candidato": []}'
+    )
+
+    sintetizador({
+        "pregunta_actual": "¿Cuánto tarda ese trayecto?",
+        "resumen_contexto": ["Trayecto consultado: Atocha → Sol."],
+        "notas": ["Duración estimada: 12 min."],
+        "resultados": [],
+        "traza": [],
+    })
+
+    assert "utiliza el resumen de contexto previo únicamente si es necesario" in prompts[0].lower()
+    assert "Trayecto consultado: Atocha → Sol." in prompts[0]
+
+
+def test_prompt_sintetizador_pide_sustituir_datos_corregidos_en_el_candidato():
+    from src.modelos import crear_modelo_sintetizador
+
+    prompts = []
+    sintetizador = crear_modelo_sintetizador(
+        generar=lambda prompt: prompts.append(prompt)
+        or '{"respuesta": "Origen actualizado.", "resumen_contexto_candidato": ["Origen: Atocha."]}'
+    )
+
+    salida = sintetizador({
+        "pregunta_actual": "Corrijo el origen: es Atocha.",
+        "resumen_contexto": ["Origen anterior: Sol."],
+        "notas": ["Origen indicado: Atocha."],
+        "resultados": [],
+        "traza": [],
+    })
+
+    assert "Corrijo el origen: es Atocha." in prompts[0]
+    assert "Origen anterior: Sol." in prompts[0]
+    assert "sustituye los datos corregidos" in prompts[0].lower()
+    assert salida["resumen_contexto_candidato"] == ["Origen: Atocha."]
+    assert all("Sol" not in viñeta for viñeta in salida["resumen_contexto_candidato"])
 
 
 def test_respuesta_estructurada_invalida_se_informa_sin_ejecutar_nada_externo():
@@ -95,7 +165,7 @@ def test_generador_del_supervisor_pide_application_json_al_proveedor():
 
 
 def test_solo_el_adaptador_del_supervisor_solicita_json(monkeypatch):
-    """RF-1 y RF-24: especialistas y sintetizador conservan texto libre."""
+    """El supervisor y el sintetizador piden salida JSON; especialistas conservan texto libre."""
     import src.modelos as modelos
 
     solicitudes_json = []
@@ -113,7 +183,7 @@ def test_solo_el_adaptador_del_supervisor_solicita_json(monkeypatch):
     modelos.crear_modelo_especialista()
     modelos.crear_modelo_sintetizador()
 
-    assert solicitudes_json == [True, False, False]
+    assert solicitudes_json == [True, False, True]
 
 
 @pytest.mark.parametrize(
