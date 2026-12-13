@@ -21,4 +21,4 @@ entregables
 *.pptx
 *.docx
 *.pdf
-chroma
+!chroma/**
