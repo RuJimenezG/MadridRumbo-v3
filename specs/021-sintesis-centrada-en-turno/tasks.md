@@ -31,3 +31,6 @@
 
 - [x] T10. Validación final RF por RF (`/sdd-validar`). (RF-1 a RF-12)
       Hecho cuando: `validacion.md` contiene evidencia y veredicto «Sí» para cada RF, y `python -m pytest` termina en verde.
+
+- [x] T11. Corregir los defectos hallados en la prueba desplegada: presentar la ambigüedad sin volcar JSON cuando falla la síntesis y evitar recrear planes aprobados desde resultados históricos; comprobar que el panel HITL sigue cerrado tras el siguiente turno. (RF-4, RF-7, RF-10; Spec 005)
+      Hecho cuando: pasan `tests/test_sintetizador_bloques.py::test_respaldo_ambiguo_no_duplica_notas_ni_expone_json_crudo`, `tests/test_grafo_hitl.py::test_plan_aprobado_no_vuelve_a_pedirse_en_un_turno_siguiente` y `tests/test_front_streamlit_api.py::test_plan_aprobado_no_reaparece_en_panel_tras_una_pregunta_siguiente`.

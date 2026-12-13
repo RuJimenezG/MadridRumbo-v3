@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `config.py` | Modificar | Añadir el máximo configurable de viñetas del resumen de contexto, con valor predeterminado de cinco. | RF-6 |
 | `src/estado.py` | Modificar | Añadir el resumen de contexto, el resumen candidato pendiente de cierre, los límites de inicio de colecciones por turno y las respuestas finales necesarias para una petición explícita de repetición. | RF-6, RF-7, RF-9, RF-10 |
-| `src/graph.py` | Modificar | Registrar los límites de notas, resultados y trazas al iniciar cada turno; conservarlos durante HITL; confirmar el resumen candidato y archivar la respuesta al cerrar el turno. Mantener intactas las ramas de resumen terminal por límite. | RF-7, RF-9, RF-10, RF-12 |
+| `src/graph.py` | Modificar | Registrar los límites de notas, resultados y trazas al iniciar cada turno; conservarlos durante HITL; confirmar el resumen candidato y archivar la respuesta al cerrar el turno. Al derivar propuestas de ruta, usar solo resultados y trazas del turno actual para evitar recrear aprobaciones desde registros históricos. Mantener intactas las ramas de resumen terminal por límite. | RF-7, RF-9, RF-10, RF-12 |
 | `src/sintetizador.py` | Modificar | Filtrar las tres colecciones a los elementos añadidos desde el inicio del turno; incluir pregunta y resumen previo como contexto auxiliar; limitar el respaldo a información del turno actual; permitir la recuperación de una respuesta completa solicitada. | RF-1 a RF-5, RF-8, RF-9, RF-11 |
 | `src/modelos.py` | Modificar | Instruir al modelo para responder la pregunta actual, consultar el resumen solo si hace falta y producir la respuesta y el resumen actualizado en una salida estructurada. | RF-4 a RF-8 |
 | `tests/test_config_grafo.py`, `tests/test_estado_grafo.py` | Modificar | Verificar el valor predeterminado configurable y los nuevos campos internos del estado. | RF-6, RF-7, RF-9 |
@@ -76,6 +76,10 @@ al sintetizar:
     si el modelo falla:
         responder con respaldo determinista basado en evidencia del turno actual
 
+al derivar una propuesta de ruta o aprobación pendiente:
+    usar solo resultados y trazas de ruta del turno actual
+    conservar los registros históricos sin recrear propuestas ni reabrir aprobaciones cerradas
+
 al cerrar el turno:
     limitar el candidato al máximo configurado
     guardar el nuevo resumen y la respuesta final en el estado del hilo
@@ -85,7 +89,7 @@ si se activa el límite de turnos o herramientas:
     usar el flujo de resumen terminal existente, que puede incluir turnos anteriores
 ```
 
-Los índices de inicio se establecen al entrar un nuevo mensaje y sobreviven a la pausa y reanudación HITL del mismo turno. No se añaden campos a las entradas públicas de `traza`; el filtro afecta al contexto de síntesis y no elimina las colecciones persistidas. La respuesta completa anterior solo se incorpora cuando se solicita expresamente.
+Los índices de inicio se establecen al entrar un nuevo mensaje y sobreviven a la pausa y reanudación HITL del mismo turno. No se añaden campos a las entradas públicas de `traza`; el filtro de RF-1 a RF-3 afecta solo al contexto de síntesis y no elimina las colecciones persistidas. Por separado, la derivación de propuestas de ruta usa únicamente resultados y trazas del turno actual. La respuesta completa anterior solo se incorpora cuando se solicita expresamente.
 
 ## Decisiones técnicas
 
@@ -107,7 +111,7 @@ Todas las pruebas usan modelos, ejecutores y checkpointers falsos; no llaman a G
 | Filtrado por turno | Con dos turnos en un hilo, el sintetizador recibe solo notas, resultados y trazas del actual; la síntesis de respaldo tampoco incorpora elementos anteriores. El estado persistido conserva las colecciones completas. |
 | Pregunta y contexto previo | El modelo recibe la pregunta actual y el resumen como contexto auxiliar. Los casos autónomos ignoran datos anteriores; los seguimientos usan hechos previos pertinentes sin volver a presentar respuestas ajenas a la pregunta. |
 | Resumen | Se comprueba el valor predeterminado de cinco viñetas, un límite alternativo mediante configuración, la incorporación de datos útiles y la sustitución de valores corregidos al cerrar el turno. |
-| HITL | Antes de resolver el plan, el resumen persistido no cambia. Después del cierre por aprobación o rechazo, se confirma el candidato final; una decisión que deje otro plan pendiente no cierra ni actualiza el resumen. |
+| HITL | Antes de resolver el plan, el resumen persistido no cambia. Después del cierre por aprobación o rechazo, se confirma el candidato final; una decisión que deje otro plan pendiente no cierra ni actualiza el resumen. Los resultados históricos de ruta permanecen conservados y no recrean una aprobación en turnos posteriores. |
 | Respuesta anterior completa | Una petición explícita produce exactamente la respuesta anterior solicitada y no pasa el resto de las respuestas al contexto del modelo. |
 | Contexto ausente o insuficiente | El sintetizador utiliza pregunta y evidencia del turno actual, comunica la limitación y no inventa el antecedente. |
 | Límites | Los cierres por máximo de turnos y máximo de herramientas conservan su aviso y el resumen terminal que puede incluir información de turnos anteriores. |
@@ -135,7 +139,7 @@ No se requiere validación manual ni cambia el contrato HTTP o CLI. La persisten
 | RF-7 | Candidato de resumen confirmado al cerrar turno | `tests/test_grafo_hitl.py::test_resumen_se_actualiza_al_cerrar_decision_hitl` |
 | RF-8 | Pregunta y resumen en el contexto con instrucción de uso condicional | `tests/test_modelos_grafo.py::test_prompt_sintetizador_usa_resumen_solo_si_es_necesario` |
 | RF-9 | Recuperación de una respuesta anterior concreta | `tests/test_sintetizador_turnos.py::test_repite_respuesta_completa_solicitada` |
-| RF-10 | Conservación de colecciones históricas | `tests/test_grafo_persistencia.py::test_filtrar_sintesis_no_elimina_notas_resultados_ni_trazas` |
+| RF-10 | Conservación de colecciones históricas y selección de resultados de ruta del turno actual para derivar propuestas | `tests/test_grafo_persistencia.py::test_filtrar_sintesis_no_elimina_notas_resultados_ni_trazas`; `tests/test_grafo_hitl.py::test_plan_aprobado_no_vuelve_a_pedirse_en_un_turno_siguiente` |
 | RF-11 | Respaldo con evidencia del turno actual y limitación explícita | `tests/test_sintetizador_turnos.py::test_resumen_insuficiente_usa_solo_evidencia_actual` |
 | RF-12 | Excepción en cierres terminales | `tests/test_grafo_limites.py::test_limites_conservan_resumen_terminal_de_turnos_anteriores` |
 

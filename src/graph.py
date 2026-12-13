@@ -34,7 +34,7 @@ from src.agents.tarifas import (
 from src.depuracion import SesionDepuracion
 from src.estado import EstadoGrafo, crear_plan
 from src.modelos import crear_modelo_especialista
-from src.sintetizador import nodo_sintetizador, renderizar_respaldo, turno_actual
+from src.sintetizador import contexto_anclado, nodo_sintetizador, renderizar_respaldo, turno_actual
 from src.supervisor import nodo_supervisor
 from src.tools import ejecutar_tool
 
@@ -370,9 +370,10 @@ def _como_dict(resultado: object) -> dict[str, Any] | None:
 
 
 def _candidatos_rutas(estado: Mapping[str, Any]) -> list[tuple[object, dict[str, Any]]]:
-    """Extrae resultados completos de rutas y usa la traza solo como respaldo."""
+    """Extrae resultados de rutas del turno actual y usa su traza como respaldo."""
     candidatos: list[tuple[object, dict[str, Any]]] = []
-    resultados = estado.get("resultados", [])
+    contexto_actual = contexto_anclado(estado)
+    resultados = contexto_actual["resultados"]
     if isinstance(resultados, list):
         for entrada in resultados:
             if not isinstance(entrada, Mapping) or entrada.get("tool") != "planificar_ruta":
@@ -382,7 +383,7 @@ def _candidatos_rutas(estado: Mapping[str, Any]) -> list[tuple[object, dict[str,
     if candidatos:
         return candidatos
 
-    traza = estado.get("traza", [])
+    traza = contexto_actual["traza"]
     if not isinstance(traza, list):
         return []
     for entrada in traza:

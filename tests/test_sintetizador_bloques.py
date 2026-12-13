@@ -101,5 +101,34 @@ def test_respaldo_intacto():
     entrada = estado(resultado_ruta(estado="ambigua", bloques=[OPCIONES]))
     salida = nodo_sintetizador(entrada, modelo_roto)
     assert salida["respuesta"] == renderizar_respaldo(entrada)           # el respaldo vuelca los resultados, sin añadidos
-    assert salida["respuesta"].startswith("No se ha podido sintetizar la respuesta automáticamente.")
+    assert salida["respuesta"].startswith("Hay varias opciones para el origen o el destino.")
+    assert '"especialista"' not in salida["respuesta"]
     assert "log" not in salida
+
+
+def test_respaldo_ambiguo_no_duplica_notas_ni_expone_json_crudo():
+    origen = "El origen Atocha es ambiguo. Opciones: 1) Estacion de Atocha; 2) Barrio de Atocha."
+    destino = "El destino Sol es ambiguo. Opciones: 1) Calle de la Montera; 2) Puerta del Sol."
+    mensaje = f"Salida: ahora. {origen} {destino}"
+    datos = {"estado": "ambigua", "mensaje": mensaje, "bloques": [origen, destino]}
+    entrada = {
+        "mensaje": "Como voy de Atocha a Sol?",
+        "notas": [f"[rutas] {mensaje}"],
+        "resultados": [{
+            "especialista": "rutas",
+            "tool": "planificar_ruta",
+            "status": "ok",
+            "resultado": json.dumps(datos, ensure_ascii=False),
+        }],
+        "traza": [],
+    }
+
+    def modelo_roto(contexto):
+        raise RuntimeError("fallo controlado")
+
+    respuesta = nodo_sintetizador(entrada, modelo_roto)["respuesta"]
+
+    assert "Salida: ahora" not in respuesta
+    assert respuesta.count("Opciones:") == 2
+    assert origen in respuesta and destino in respuesta
+    assert '"especialista"' not in respuesta and '"resultado"' not in respuesta

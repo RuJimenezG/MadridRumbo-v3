@@ -197,6 +197,38 @@ def test_resumen_candidato_se_confirma_al_cerrar_tras_aprobacion(monkeypatch):
     assert estado["respuestas_anteriores"][0]["respuesta"] == estado["respuesta"]
 
 
+def test_plan_aprobado_no_vuelve_a_pedirse_en_un_turno_siguiente(monkeypatch):
+    llamadas_supervisor = []
+
+    def supervisor(mensajes):
+        llamadas_supervisor.append(mensajes)
+        return {"roles": ["rutas"]} if len(llamadas_supervisor) == 1 else {"roles": []}
+
+    grafo = crear_grafo(
+        modelo_supervisor=supervisor,
+        especialistas={"rutas": lambda estado: _resultado_rutas(RUTA_OK)},
+        modelo_sintetizador=lambda contexto: {
+            "respuesta": f"Answer to: {contexto['pregunta_actual']}",
+            "resumen_contexto_candidato": [],
+        },
+    )
+    monkeypatch.setattr(agent, "_GRAFO", grafo)
+    thread_id = "hitl-plan-aprobado-sin-repeticion"
+
+    inicial = agent.procesar_turno({}, "De Atocha a Sol.", thread_id)
+    aprobacion = agent.aprobar_plan({}, thread_id, True)
+    siguiente = agent.procesar_turno({}, "What time is it?", thread_id)
+    estado = grafo.get_state(configuracion_hilo(thread_id)).values
+
+    assert inicial["hitl_pendiente"] is True
+    assert aprobacion["hitl_pendiente"] is False
+    assert aprobacion["plan"] == []
+    assert siguiente["respuesta"] == "Answer to: What time is it?"
+    assert siguiente["hitl_pendiente"] is False
+    assert siguiente["plan"] == []
+    assert estado["planes_pendientes"] == []
+
+
 def test_resumen_candidato_se_confirma_al_cerrar_tras_rechazo(monkeypatch):
     respuestas = [RUTA_OK, {"estado": "sin_ruta", "texto": "No hay otra alternativa."}]
     llamadas_sintesis = []

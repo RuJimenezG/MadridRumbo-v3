@@ -331,6 +331,41 @@ def test_decision_envia_plan_seleccionado_y_muestra_respuesta_de_api(monkeypatch
     assert app.session_state["decision_result"]["respuesta"] == "Resultado confirmado por la API"
 
 
+def test_plan_aprobado_no_reaparece_en_panel_tras_una_pregunta_siguiente(monkeypatch):
+    app = iniciar_front(monkeypatch)
+    cliente = ClienteFalso.instancias[0]
+    cliente.ask_result = respuesta_pendiente(
+        [{"id": "ruta-1", "resultado": {"resumen": "Ruta Atocha-Sol"}}]
+    )
+    cliente.approve_result = {
+        "respuesta": "El plan se ha aprobado.",
+        "thread_id": "hilo-pendiente",
+        "done": True,
+        "pendiente_hitl": False,
+        "plan": [],
+        "error": None,
+    }
+    enviar(app, "Planifica una ruta")
+    next(elemento for elemento in app.button if elemento.label == "Aprobar").click().run()
+
+    assert app.session_state["pending_hitl"] is False
+    assert not any(elemento.label in {"Aprobar", "Rechazar"} for elemento in app.button)
+
+    cliente.ask_result = {
+        "respuesta": "La hora actual es 11:37.",
+        "thread_id": "hilo-pendiente",
+        "done": True,
+        "pendiente_hitl": False,
+        "plan": [],
+        "error": None,
+    }
+    enviar(app, "What time is it?")
+
+    assert app.session_state["pending_hitl"] is False
+    assert app.session_state["pending_plans"] == []
+    assert not any(elemento.label in {"Aprobar", "Rechazar"} for elemento in app.button)
+
+
 def test_decision_de_un_solo_plan_omite_plan_id(monkeypatch):
     app = iniciar_front(monkeypatch)
     cliente = ClienteFalso.instancias[0]

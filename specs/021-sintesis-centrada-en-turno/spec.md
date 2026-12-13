@@ -27,7 +27,7 @@ En una conversación persistente, la respuesta de cada turno debe atender la pre
 - RF-7: CUANDO se cierra un turno, EL SISTEMA actualiza el resumen con la información que pueda ser necesaria para seguimientos posteriores y sustituye los datos que la persona haya corregido o reemplazado.
 - RF-8: CUANDO el Sintetizador prepara una respuesta, EL SISTEMA le proporciona la pregunta actual y el resumen de contexto disponible como información auxiliar, le indica que lo use solo cuando sea necesario para responder la pregunta actual y no le envía la conversación anterior completa en bruto.
 - RF-9: CUANDO la pregunta actual solicita repetir íntegramente una respuesta anterior, EL SISTEMA recupera y reproduce esa respuesta completa sin proporcionar al Sintetizador el resto de la conversación anterior en bruto.
-- RF-10: EL SISTEMA conserva en el estado de la conversación las notas, los resultados y las trazas de turnos anteriores; el filtrado de RF-1 a RF-3 solo afecta a la información enviada al Sintetizador.
+- RF-10: EL SISTEMA conserva en el estado de la conversación las notas, los resultados y las trazas de todos los turnos, conforme a la Spec 005. El filtrado de RF-1 a RF-3 solo selecciona la evidencia enviada al Sintetizador y no elimina ni altera las colecciones persistidas. De forma independiente, al derivar una nueva propuesta de ruta o una solicitud de aprobación, EL SISTEMA solo considera resultados y trazas de ruta generados durante el turno actual; los registros históricos se conservan, pero no pueden volver a crear una propuesta ni reabrir una solicitud de aprobación ya cerrada.
 - RF-11: SI el resumen no existe o no contiene información suficiente para responder la pregunta actual y esta no solicita recuperar una respuesta anterior concreta, ENTONCES EL SISTEMA responde solo con la pregunta y la información disponible del turno actual e indica cualquier limitación sin completar datos por suposición.
 - RF-12: CUANDO se produce la respuesta terminal por alcanzar los límites de turnos o de herramientas de la Spec 005 (RF-41 o RF-50), EL SISTEMA devuelve el resumen de lo obtenido y el aviso de límite previstos por esa spec, aunque el resumen incluya información de turnos anteriores.
 
@@ -48,6 +48,7 @@ En una conversación persistente, la respuesta de cada turno debe atender la pre
 - Se alcanza el límite de turnos o de herramientas: la respuesta terminal puede resumir información obtenida en turnos anteriores, conforme a la Spec 005 (RF-12).
 - Un turno con plan pendiente no actualiza el resumen hasta que se cierre tras la decisión de aprobarlo o rechazarlo; si la decisión deja el turno pendiente, la actualización espera al cierre definitivo (RF-7).
 - Los datos y trazas previos continúan conservándose aunque no se envíen como evidencia de la síntesis actual (RF-1 a RF-3, RF-10).
+- Un resultado de ruta histórico permanece conservado y puede aportar contexto cuando un seguimiento lo necesite, pero no vuelve a crear una propuesta ni una aprobación pendiente en un turno posterior. Si se solicita expresamente repetir la respuesta anterior completa, se recupera conforme a RF-9 sin reabrir el plan (RF-5, RF-9, RF-10).
 
 ## Fuera de alcance
 
@@ -62,6 +63,7 @@ En una conversación persistente, la respuesta de cada turno debe atender la pre
 - Hay pruebas de seguimiento que verifican el uso de hechos previos pertinentes, la respuesta con información del turno actual cuando el resumen no basta y la reproducción de una respuesta anterior completa cuando se solicita.
 - Hay una prueba que verifica que el máximo de viñetas se configura con cinco como valor predeterminado y que el resumen reemplaza información corregida solo al cerrarse el turno.
 - Hay una prueba que verifica la excepción de resumen ante el límite de turnos o herramientas.
+- Hay una prueba que verifica que los resultados y las trazas de ruta históricos se conservan, pero no recrean una propuesta ni reabren una aprobación cerrada en turnos posteriores.
 - Todos los requisitos funcionales tienen una comprobación verificable y la suite de regresión termina en verde.
 
 ## Dudas abiertas

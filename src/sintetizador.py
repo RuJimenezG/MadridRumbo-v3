@@ -184,22 +184,88 @@ def _avisos_obligatorios(contexto: Mapping[str, Any], turno: int | None = None) 
     return [a for a in dict.fromkeys([*bloques, *avisos]) if a]
 
 
-def _lineas_respaldo(contexto: Mapping[str, Any]) -> tuple[list[str], bool]:
-    """Recoge texto literal y señala si alguna fuente comunica una limitación."""
+def _texto_resultado_respaldo(
+    resultado: Mapping[str, Any],
+) -> tuple[list[str], bool, bool, bool]:
+    """Extrae texto dirigido a la persona y evita serializar el objeto de una tool."""
+    bruto = resultado.get("resultado")
+    datos: object = bruto
+    if isinstance(bruto, str):
+        try:
+            datos = json.loads(bruto)
+        except (TypeError, ValueError):
+            return ([bruto.strip()] if bruto.strip() else [], resultado.get("status") != "ok", False, False)
+
+    if not isinstance(datos, Mapping):
+        return [], resultado.get("status") != "ok", False, False
+
+    es_ruta = resultado.get("tool") == "planificar_ruta"
+    estado = datos.get("estado")
+    bloques = [
+        bloque.strip()
+        for bloque in datos.get("bloques", [])
+        if isinstance(bloque, str) and bloque.strip()
+    ] if isinstance(datos.get("bloques"), list) else []
+    ambigua = es_ruta and estado == "ambigua"
+    lineas: list[str] = []
+
+    if ambigua and bloques:
+        lineas.extend(bloques)
+    else:
+        mensaje = datos.get("mensaje")
+        if isinstance(mensaje, str) and mensaje.strip():
+            lineas.append(_sin_textos(mensaje, bloques) if es_ruta and bloques else mensaje.strip())
+        for bloque in bloques if es_ruta else []:
+            if bloque and not any(bloque in linea for linea in lineas):
+                lineas.append(bloque)
+
+    if not lineas:
+        for campo in ("respuesta", "texto", "contenido", "descripcion", "resumen"):
+            valor = datos.get(campo)
+            if isinstance(valor, str) and valor.strip():
+                lineas.append(valor.strip())
+                break
+
+    if not lineas:
+        for campo, valor in datos.items():
+            if campo in {"estado", "bloques", "candidatos"} or not isinstance(valor, (str, int, float, bool)):
+                continue
+            texto = str(valor).strip()
+            if texto:
+                lineas.append(f"{campo}: {texto}")
+
+    estados_limitados = {"ambigua", "error", "sin_ruta", "ruta_no_calculada"}
+    hay_limitacion = resultado.get("status") != "ok" or estado in estados_limitados
+    return lineas, hay_limitacion, ambigua, es_ruta
+
+
+def _lineas_respaldo(contexto: Mapping[str, Any]) -> tuple[list[str], bool, bool]:
+    """Recoge evidencia legible, evitando repetir notas de ruta y objetos JSON."""
+    resultados = contexto.get("resultados", [])
+    resultados = resultados if isinstance(resultados, list) else []
+    procesados = [
+        _texto_resultado_respaldo(resultado) if isinstance(resultado, Mapping) else
+        ([resultado] if isinstance(resultado, str) and resultado.strip() else ([], False, False, False))
+        for resultado in resultados
+    ]
+    hay_resultado_rutas = any(es_ruta for _, _, _, es_ruta in procesados)
     lineas: list[str] = []
     hay_limitacion = False
+    hay_ruta_ambigua = False
 
     for nota in contexto.get("notas", []):
-        if isinstance(nota, str) and nota.strip():
-            lineas.append(nota)
-            normalizada = nota.lower()
-            hay_limitacion = hay_limitacion or "error" in normalizada or "no lo sé" in normalizada
+        if not isinstance(nota, str) or not nota.strip():
+            continue
+        if hay_resultado_rutas and nota.lstrip().startswith("[rutas]"):
+            continue
+        lineas.append(nota.strip())
+        normalizada = nota.lower()
+        hay_limitacion = hay_limitacion or "error" in normalizada or "no lo sé" in normalizada
 
-    for resultado in contexto.get("resultados", []):
-        if isinstance(resultado, Mapping):
-            lineas.append(json.dumps(dict(resultado), ensure_ascii=False, default=str))
-        elif isinstance(resultado, str) and resultado.strip():
-            lineas.append(resultado)
+    for textos, limitada, ambigua, _ in procesados:
+        lineas.extend(textos)
+        hay_limitacion = hay_limitacion or limitada
+        hay_ruta_ambigua = hay_ruta_ambigua or ambigua
 
     for entrada in contexto.get("traza", []):
         if not isinstance(entrada, Mapping):
@@ -208,10 +274,19 @@ def _lineas_respaldo(contexto: Mapping[str, Any]) -> tuple[list[str], bool]:
         preview = entrada.get("preview")
         if status != "ok" or (isinstance(preview, str) and "no lo sé" in preview.lower()):
             if isinstance(preview, str) and preview.strip():
-                lineas.append(preview)
+                textos, _, _, _ = _texto_resultado_respaldo({
+                    **dict(entrada),
+                    "resultado": preview,
+                })
+                lineas.extend(textos)
             hay_limitacion = True
 
-    return lineas, hay_limitacion
+    for obligatorio in _avisos_obligatorios(contexto):
+        if not any(obligatorio in linea for linea in lineas):
+            lineas.append(obligatorio)
+
+    unicas = list(dict.fromkeys(linea for linea in lineas if linea.strip()))
+    return unicas, hay_limitacion, hay_ruta_ambigua
 
 
 def renderizar_respaldo(
@@ -221,7 +296,11 @@ def renderizar_respaldo(
 ) -> str:
     """Devuelve una respuesta sencilla con evidencia actual o todo el estado terminal."""
     contexto = contexto_anclado(estado, filtrar_turno_actual=filtrar_turno_actual)
-    lineas, hay_limitacion = _lineas_respaldo(contexto)
+    lineas, hay_limitacion, hay_ruta_ambigua = _lineas_respaldo(contexto)
+    if hay_ruta_ambigua and lineas:
+        cabecera = "Hay varias opciones para el origen o el destino. Indica cuál prefieres:"
+        return "\n".join([cabecera, *[f"- {linea}" for linea in lineas]])
+
     cabecera = "No se ha podido sintetizar la respuesta automáticamente."
     if not lineas:
         return f"{cabecera} No se ha obtenido información de los especialistas."
